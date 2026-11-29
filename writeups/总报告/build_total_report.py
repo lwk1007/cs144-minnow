@@ -281,8 +281,11 @@ def add_figure(doc, num):
     return True
 
 
-def fig_ref_pattern():
-    return re.compile(r"图\s*" + str(CTX["n"]) + r"-(\d{1,2}[a-z]?)")
+def fig_nums_in(text):
+    """提取文本中所有图号，兼容「图 1-35、1-35b」的连写形式。"""
+    n = CTX["n"]
+    pat = re.compile(r"(?:图\s*|[、，,]\s*)" + str(n) + r"-(\d{1,2}[a-z]?)")
+    return [m.group(1) for m in pat.finditer(text)]
 
 
 # ---------------------------------------------------------------- 段落构件
@@ -373,22 +376,41 @@ def add_list_item(doc, marker, text):
 
 
 def add_code_block(doc, lines, lang=""):
+    """代码块放进单单元格表格（带边框+灰底），便于附录集中呈现源码。"""
     n = len(lines)
+    t = doc.add_table(rows=1, cols=1)
+    t.style = "Table Grid"
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    tblPr = t._tbl.tblPr
+    layout = OxmlElement("w:tblLayout")
+    layout.set(qn("w:type"), "fixed")
+    tblPr.append(layout)
+
+    cell = t.rows[0].cells[0]
+    cell.text = ""
+    cell_shade(cell, "F6F6F4")
     for i, line in enumerate(lines):
-        p = doc.add_paragraph()
+        p = cell.paragraphs[0] if i == 0 else cell.add_paragraph()
         pf = p.paragraph_format
-        pf.left_indent = Cm(0.5)
-        pf.right_indent = Cm(0.2)
-        pf.first_line_indent = Cm(0)
-        pf.space_before = Pt(6 if i == 0 else 0)
-        pf.space_after = Pt(8 if i == n - 1 else 0)
+        pf.space_before = Pt(3 if i == 0 else 0)
+        pf.space_after = Pt(3 if i == n - 1 else 0)
         pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
         pf.line_spacing = Pt(11.5)
-        para_shade(p, "F6F6F4")
-        for side in ("left", "right"):
-            para_border(p, side, sz=0, color="FFFFFF")
+        pf.first_line_indent = Cm(0)
         r = p.add_run(line if line.strip() else " ")
         set_font(r, "等线", MONO, 8.5, False, RGBColor(0x22, 0x22, 0x22))
+
+    cell.width = Cm(TEXT_WIDTH_CM)
+    for col in t.columns:
+        col.width = Cm(TEXT_WIDTH_CM)
+
+    cap = doc.add_paragraph()
+    cap.paragraph_format.space_before = Pt(0)
+    cap.paragraph_format.space_after = Pt(8)
+    cap.paragraph_format.first_line_indent = Cm(0)
+    cap.add_run().font.size = Pt(4)
+    return t
 
 
 def _dwidth(s):
@@ -626,7 +648,6 @@ def convert(md_text, doc):
     lines = lines[start:]
     i = 0
     n = len(lines)
-    fig_ref = fig_ref_pattern()
 
     while i < n:
         raw = lines[i]
@@ -685,14 +706,14 @@ def convert(md_text, doc):
         m = re.match(r"^[-*]\s+(.*)$", stripped)
         if m:
             add_list_item(doc, "·", m.group(1))
-            for num in fig_ref.findall(m.group(1)):
+            for num in fig_nums_in(m.group(1)):
                 add_figure(doc, num.zfill(2) if num.isdigit() else num)
             i += 1
             continue
         m = re.match(r"^(\d+)\.\s+(.*)$", stripped)
         if m:
             add_list_item(doc, f"{m.group(1)}.", m.group(2))
-            for num in fig_ref.findall(m.group(2)):
+            for num in fig_nums_in(m.group(2)):
                 add_figure(doc, num.zfill(2) if num.isdigit() else num)
             i += 1
             continue
@@ -714,35 +735,9 @@ def convert(md_text, doc):
             i += 1
         text = "".join(buf)
         add_body(doc, text)
-        for num in fig_ref.findall(text):
+        for num in fig_nums_in(text):
             key = num.zfill(2) if num.isdigit() else num
             add_figure(doc, key)
-
-
-def flush_appendix(doc):
-    """把当前实验未逐张引用的截图收进「附图」兜底。"""
-    missing = [k for k in CTX["shots"] if k not in CTX["inserted"] and k not in CTX["exclude"]]
-    if not missing:
-        return
-    p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(20)
-    p.paragraph_format.space_after = Pt(6)
-    p.paragraph_format.first_line_indent = Cm(0)
-    r = p.add_run("附图　正文未逐张引用的原始记录")
-    set_font(r, CN_HEAD, EN_HEAD, 12, True, INK)
-
-    p = doc.add_paragraph()
-    p.paragraph_format.first_line_indent = Cm(0)
-    p.paragraph_format.space_after = Pt(8)
-    p.paragraph_format.line_spacing = 1.4
-    add_rich(p, "以下截图是本实验过程的原始记录，按编号顺序排列，可与正文相应小节对照阅读。")
-
-    def sort_key(k):
-        m = re.match(r"^(\d+)([a-z]?)$", k)
-        return (int(m.group(1)), m.group(2)) if m else (999, k)
-
-    for k in sorted(missing, key=sort_key):
-        add_figure(doc, k)
 
 
 # ---------------------------------------------------------------- 主流程
@@ -816,7 +811,6 @@ def main():
         add_chapter(doc, f"计算机网络课程设计：实验{cn}　{exp['title']}")
         md_text = (BASE / exp["md"]).read_text(encoding="utf-8")
         convert(md_text, doc)
-        flush_appendix(doc)
         print(f"实验{exp['n']}：插入截图 {len(CTX['inserted'])} 张 / 共 {len(CTX['shots'])} 张")
 
     # 打开时更新目录域
