@@ -1,6 +1,8 @@
 #pragma once
 
 #include "byte_stream.hh"
+#include <map>
+#include <string>
 
 class Reassembler
 {
@@ -15,16 +17,18 @@ public:
    *   `is_last_substring`: this substring represents the end of the stream
    *   `output`: a mutable reference to the Writer
    *
-   * The Reassembler's job is to reassemble the indexed substrings (possibly out-of-order
-   * and possibly overlapping) back into the original ByteStream. As soon as the Reassembler
-   * learns the next byte in the stream, it should write it to the output.
+   * The Reassembler's job is to reassemble the indexed substrings (possibly
+   * out-of-order and possibly overlapping) back into the original ByteStream.
+   * As soon as the Reassembler learns the next byte in the stream, it should
+   * write it to the output.
    *
-   * If the Reassembler learns about bytes that fit within the stream's available capacity
-   * but can't yet be written (because earlier bytes remain unknown), it should store them
-   * internally until the gaps are filled in.
+   * If the Reassembler learns about bytes that fit within the stream's
+   * available capacity but can't yet be written (because earlier bytes remain
+   * unknown), it should store them internally until the gaps are filled in.
    *
-   * The Reassembler should discard any bytes that lie beyond the stream's available capacity
-   * (i.e., bytes that couldn't be written even if earlier gaps get filled in).
+   * The Reassembler should discard any bytes that lie beyond the stream's
+   * available capacity (i.e., bytes that couldn't be written even if earlier
+   * gaps get filled in).
    *
    * The Reassembler should close the stream after writing the last byte.
    */
@@ -41,5 +45,9 @@ public:
   const Writer& writer() const { return output_.writer(); }
 
 private:
-  ByteStream output_; // the Reassembler writes to this ByteStream
+  ByteStream output_;                          // the Reassembler writes to this ByteStream
+  std::map<uint64_t, std::string> pending_ {}; // 有序映射：键=区间起始索引，值=数据
+  uint64_t next_index_ {};                     // 下一个待交付的绝对索引
+  bool has_last_ {};                           // 是否已知流尾
+  uint64_t last_index_ {};                     // 流尾位置（= 最后一个字节索引 + 1）
 };
