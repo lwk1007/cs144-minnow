@@ -48,4 +48,16 @@ private:
   ByteStream input_;
   Wrap32 isn_;
   uint64_t initial_RTO_ms_;
+
+  uint64_t next_abs_seqno_ { 0 };
+  uint64_t acked_abs_seqno_ { 0 };
+  uint16_t peer_window_ { 1 };
+  bool fin_sent_ { false };
+
+  std::queue<TCPSenderMessage> outstanding_ {}; // 在途段（按发送序）
+  std::queue<uint64_t> outstanding_abs_ {};     // 各段绝对起始序号
+  uint64_t timer_ms_ { 0 };                     // 计时器累计毫秒
+  uint64_t rto_ { 0 };                          // 当前 RTO（重传翻倍）
+  uint64_t consecutive_retransmissions_ { 0 };
+  bool timer_running_ { false };
 };
