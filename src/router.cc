@@ -71,8 +71,8 @@ void Router::route_one_datagram( InternetDatagram& dgram )
 
   // A directly-attached route (no next hop) needs the datagram's own destination as
   // the next hop, so the interface can resolve its hardware address via ARP.
-  const Address next_hop = best_route->next_hop.has_value() ? *best_route->next_hop
-                                                            : Address::from_ipv4_numeric( dgram.header.dst );
+  const Address next_hop
+    = best_route->next_hop.has_value() ? *best_route->next_hop : Address::from_ipv4_numeric( dgram.header.dst );
 
   // The TTL changed, so the header checksum must be recomputed before transmission.
   dgram.header.compute_checksum();
