@@ -1,6 +1,11 @@
 #pragma once
 
+#include <cstddef>
+#include <memory>
 #include <queue>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 
 #include "address.hh"
 #include "ethernet_frame.hh"
@@ -9,24 +14,6 @@
 // A "network interface" that connects IP (the internet layer, or network layer)
 // with Ethernet (the network access layer, or link layer).
 
-// This module is the lowest layer of a TCP/IP stack
-// (connecting IP with the lower-layer network protocol,
-// e.g. Ethernet). But the same module is also used repeatedly
-// as part of a router: a router generally has many network
-// interfaces, and the router's job is to route Internet datagrams
-// between the different interfaces.
-
-// The network interface translates datagrams (coming from the
-// "customer," e.g. a TCP/IP stack or router) into Ethernet
-// frames. To fill in the Ethernet destination address, it looks up
-// the Ethernet address of the next IP hop of each datagram, making
-// requests with the [Address Resolution Protocol](\ref rfc::rfc826).
-// In the opposite direction, the network interface accepts Ethernet
-// frames, checks if they are intended for it, and if so, processes
-// the the payload depending on its type. If it's an IPv4 datagram,
-// the network interface passes it up the stack. If it's an ARP
-// request or reply, the network interface processes the frame
-// and learns or replies as necessary.
 class NetworkInterface
 {
 public:
@@ -46,14 +33,10 @@ public:
                     const Address& ip_address );
 
   // Sends an Internet datagram, encapsulated in an Ethernet frame (if it knows the Ethernet destination
-  // address). Will need to use [ARP](\ref rfc::rfc826) to look up the Ethernet destination address for the next
-  // hop. Sending is accomplished by calling `transmit()` (a member variable) on the frame.
+  // address). Will need to use ARP to look up the Ethernet destination address for the next hop.
   void send_datagram( const InternetDatagram& dgram, const Address& next_hop );
 
   // Receives an Ethernet frame and responds appropriately.
-  // If type is IPv4, pushes the datagram to the datagrams_in queue.
-  // If type is ARP request, learn a mapping from the "sender" fields, and send an ARP reply.
-  // If type is ARP reply, learn a mapping from the "sender" fields.
   void recv_frame( const EthernetFrame& frame );
 
   // Called periodically when time elapses
@@ -81,4 +64,20 @@ private:
 
   // Datagrams that have been received
   std::queue<InternetDatagram> datagrams_received_ {};
+
+  // ===== ARP 缓存（软状态）=====
+  static constexpr size_t ARP_SUPPRESS_MS = 5000; // 同一 IP 的请求抑制窗口
+  static constexpr size_t ARP_TTL_MS = 30000;     // 学到的映射有效期
+
+  // 累计虚拟时间（只由 tick 推进，不读系统时钟）
+  size_t now_ms_ {};
+
+  // IP -> (硬件地址, 学到时刻)
+  std::unordered_map<uint32_t, std::pair<EthernetAddress, size_t>> arp_cache_ {};
+
+  // 等待解析的下一跳 IP -> 排队的数据报
+  std::unordered_map<uint32_t, std::queue<InternetDatagram>> pending_ {};
+
+  // IP -> 上次发出请求的时刻（用于抑制）
+  std::unordered_map<uint32_t, size_t> last_req_ms_ {};
 };
