@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "exception.hh"
 #include "network_interface.hh"
@@ -33,6 +35,21 @@ public:
   void route();
 
 private:
+  // A single forwarding rule in the routing table
+  struct Route
+  {
+    uint32_t prefix;                 // destination network prefix
+    uint8_t prefix_length;           // how many high-order bits must match
+    std::optional<Address> next_hop; // empty means directly attached
+    size_t interface_num;            // outgoing interface index
+  };
+
   // The router's collection of network interfaces
   std::vector<std::shared_ptr<NetworkInterface>> _interfaces {};
+
+  // The routing table: a list of forwarding rules
+  std::vector<Route> _routes {};
+
+  // Forward a single datagram: decrement TTL, longest-prefix-match, send it out
+  void route_one_datagram( InternetDatagram& dgram );
 };
